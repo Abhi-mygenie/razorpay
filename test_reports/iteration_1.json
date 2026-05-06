@@ -1,0 +1,40 @@
+{
+  "summary": "First-run end-to-end testing of myGenie Partners (Razorpay OAuth mock dashboard). Wrote and executed 24 pytest backend tests (all 24 passed) covering auth, applications CRUD, OAuth preview/approve/token (auth_code + refresh)/revoke, sub-merchants list/detail/payments/orders, scope enforcement (read_only blocks order create), refresh & revoke endpoints, webhooks (incl. account.app.authorization_revoked emitted by revoke), audit logs, dashboard stats. Frontend Playwright e2e: login, dashboard, sidebar nav, applications list, sub-merchants list (4 sub-merchants visible), sub-merchant detail (payments table 5 rows, scopes pill, Refresh/Revoke/Create Order buttons present), Audit Log (rich event entries), Webhooks page — all render correctly. One minor data-testid gap on Create Application modal inputs.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Applications.jsx → Create Application modal", "issue": "Modal inputs (Application Name, Website, Redirect URIs comma-separated, Webhook URL) lack data-testid and name attributes. Makes automated form fill brittle. Suggest adding data-testid='app-name-input', 'app-website-input', 'app-redirect-uris-input', 'app-webhook-url-input', 'app-submit-button', 'app-cancel-button'.", "selector": "Create Application modal", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Authorize Builder", "issues": ["When the partner has zero applications, the URL preview shows 'Configure the form to generate a URL.' which is correct, but the empty-state CTA below ('Create application') could be made more prominent at the top instead of below the form."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_mygenie_partners.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Add data-testid attributes to Create Application modal form inputs (name, website, redirect URIs, webhook URL, submit, cancel) for stable e2e tests.",
+    "(Optional) Make the OAuth callback page handle the case where the partner is on a different host than the dev redirect_uri (currently the callback exchange relies on the partner being logged in; this is documented in the system prompt and is intentional)."
+  ],
+  "critical_code_review_comments": [
+    "oauth_router.py uses a hard-coded JWT_SECRET = 'mygenie-mock-rzp' for mock access tokens. Acceptable for mock mode but should be moved to env var if mock is ever exposed externally.",
+    "submerchants_router.py imports oauth_router internals (_make_access_jwt etc.) inside the function body — fine, but a shared helpers module (oauth_helpers.py) would reduce coupling.",
+    "auth.py: ACCESS_TTL_MIN is documented as '15 min' in test_credentials.md but actual value is 60*24 (1 day). Update doc OR shorten TTL — the dashboard convenience comment in code suggests this is intentional. Minor doc inconsistency.",
+    "models.py CreateOrderIn allows amount >= 100 paise (₹1) — fine. Consider also validating currency against an allowlist."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_mygenie_partners.py (created)"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "95%"},
+  "test_credentials": "admin@mygenie.in / admin123 (auto-seeded). Verified.",
+  "seed_data_creation": "Backend tests create TEST_App_* applications with dev+prod clients, several TEST sub-merchants (TEST RO Biz, TEST RW Biz, TEST Sub Business). Test app is teardown-deleted; sub-merchant rows remain in DB so the dashboard reflects them.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend test file at /app/backend/tests/test_mygenie_partners.py covers full OAuth flow with proper test isolation (re-fetches dev client redirect_uris before each OAuth test to avoid stale fixture data — important because update_redirect_uris test mutates dev client URIs). To re-run: cd /app/backend/tests && pytest test_mygenie_partners.py -v. All 24 tests pass against the public preview URL. Frontend e2e selectors that work: login-email-input, login-password-input, login-submit-button, builder-url-preview, builder-scope-read_write, open-authorize-url, refresh-tokens-button, revoke-button, create-order-button. Selectors that need to be added by main agent: data-testid on Create Application modal inputs.",
+  "rca of the issue": "N/A — no critical issues found. The only minor frontend test failure (form fill in Create Application modal) was due to missing data-testid on modal inputs, not a functional bug. The modal opens correctly, validates required fields, and the API endpoint works (verified via 24 passing backend tests)."
+}
