@@ -1,0 +1,76 @@
+{
+  "theme": "Light",
+  "archetype": "4 (Swiss & High-Contrast) - Modified for Brand Colors (Fintech Partner Dashboard)",
+  "colors": {
+    "primary": "#FF6B00",
+    "primary_hover": "#E66000",
+    "primary_light": "#FFF3E0",
+    "secondary": "#10B981",
+    "secondary_hover": "#059669",
+    "secondary_light": "#D1FAE5",
+    "background_app": "#FAFAFA",
+    "background_card": "#FFFFFF",
+    "text_main": "#0F172A",
+    "text_muted": "#475569",
+    "border": "#E2E8F0",
+    "error": "#EF4444",
+    "warning": "#F59E0B"
+  },
+  "typography": {
+    "heading_font": "Cabinet Grotesk",
+    "body_font": "Satoshi",
+    "rules": {
+      "h1": "text-4xl tracking-tight font-bold text-[#0F172A]",
+      "h2": "text-2xl tracking-tight font-semibold text-[#0F172A]",
+      "h3": "text-xl font-medium text-[#0F172A]",
+      "body": "text-base leading-relaxed text-[#475569]",
+      "small": "text-sm text-[#475569]",
+      "overline": "text-xs font-semibold uppercase tracking-[0.2em] text-[#64748B]"
+    }
+  },
+  "layout_and_spacing": {
+    "dashboard_grid": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6",
+    "card_padding": "p-6",
+    "sidebar_width": "w-64",
+    "border_radius": "rounded-xl",
+    "surface_strategy": "Flat backgrounds with 1px border (#E2E8F0) and minimal shadow. Crisp edges for a technical, high-trust feel."
+  },
+  "components": {
+    "buttons": "Flat style, rounded-md. Primary uses bg-[#FF6B00] text-white hover:bg-[#E66000] focus:ring-2 focus:ring-[#FF6B00] focus:ring-offset-2. Ensure data-testid on all buttons.",
+    "tables": "Data-dense, text-sm, left-aligned columns, row hover bg-orange-50/50. Status badges for scopes/tokens.",
+    "badges": "rounded-full px-2.5 py-0.5 text-xs font-medium. Green for live/active, Orange for test/pending, Gray for expired.",
+    "inputs": "rounded-md border-slate-200 focus:border-[#FF6B00] focus:ring-[#FF6B00]",
+    "modals": "Glassmorphism backdrop (backdrop-blur-sm bg-black/40), solid white modal content, rounded-xl",
+    "cards": "bg-white border border-[#E2E8F0] rounded-xl p-6 shadow-sm"
+  },
+  "animations": {
+    "hover_card": "transition-transform hover:-translate-y-1 hover:shadow-lg duration-200 ease-in-out",
+    "page_transition": "opacity-0 to opacity-100 fade in",
+    "list_stagger": "framer-motion staggered entrance for table rows or grid items"
+  },
+  "icons_library": "@phosphor-icons/react",
+  "media": {
+    "login_background": {
+      "url": "https://images.unsplash.com/photo-1519849968456-c4918b53e694?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzF8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMGNsZWFuJTIwbWluaW1hbCUyMG9yYW5nZSUyMHBhdHRlcm58ZW58MHx8fHwxNzc4MDU1Nzk5fDA&ixlib=rb-4.1.0&q=85",
+      "description": "Minimalist abstract orange wall for the login screen side panel"
+    },
+    "empty_state_apps": {
+      "url": "https://images.unsplash.com/photo-1664329182766-8090fcaa8d14?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MjJ8MHwxfHNlYXJjaHwyfHxtb2Rlcm4lMjBjbGVhbiUyMGZpbnRlY2glMjBhYnN0cmFjdCUyMGJhY2tncm91bmR8ZW58MHx8fHwxNzc4MDU1NzgyfDA&ixlib=rb-4.1.0&q=85",
+      "description": "Abstract tech/fintech screen for empty applications or sub-merchants state"
+    },
+    "placeholder_logo": {
+      "url": "https://images.unsplash.com/photo-1751646563987-d5720fb773cb?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzF8MHwxfHNlYXJjaHwzfHxhYnN0cmFjdCUyMGNsZWFuJTIwbWluaW1hbCUyMG9yYW5nZSUyMHBhdHRlcm58ZW58MHx8fHwxNzc4MDU1Nzk5fDA&ixlib=rb-4.1.0&q=85",
+      "description": "Abstract pink/orange geometric shapes to use as a placeholder for app logos"
+    }
+  },
+  "instructions_to_main_agent": [
+    "Implement the layout with a fixed sidebar (w-64) and a main content area. Sidebar should use light theme but distinctly separated from the main content by a right border.",
+    "Use Phosphor Icons (@phosphor-icons/react) for all UI icons for a high-end SaaS feel.",
+    "Implement Cabinet Grotesk for headings and Satoshi for body text.",
+    "For all interactive elements (buttons, inputs, links, tabs), MUST include a descriptive data-testid attribute (e.g. data-testid='create-app-button').",
+    "Use standard Shadcn components for forms, tables, tabs, and modals, but customize the focus rings and active states to use the primary orange color.",
+    "Implement an explicit hover state on tables and cards. Ensure text contrast remains accessible.",
+    "Use the Control Room Grid pattern for dashboard widgets (e.g., stats cards spanning 1 col, main chart spanning 2-3 cols). Ensure density is optimized for a developer portal.",
+    "In the empty states, utilize the provided media URLs to enhance the visual appeal, avoiding generic text-only empty states. Make them look structural and integrated."
+  ]
+}
