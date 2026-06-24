@@ -1,0 +1,37 @@
+{
+  "summary": "CR-001 refactor regression. Ran 35/35 backend pytest cases — ALL PASS. The original 24 tests from iteration_1 (auth/apps/oauth/submerchants/webhooks/audit/stats) continue to pass unchanged (endpoint contracts preserved). Added 11 new tests covering: GET /api/config (public, no secrets, mode=mock, features flags correct), encryption-at-rest verification via direct MongoDB query (access_token/refresh_token/client_secret all start with 'gAAAAA' Fernet header), API responses return DECRYPTED plaintext + masked preview for UI, webhook signature toggle (mock mode accepts unsigned, records signature_valid=null), mock-only route guards exist in oauth_router.py (3 razorpay_mode!='mock' checks for preview/approve/deny), backward compatibility of decrypt() with plaintext tokens (round-trip + legacy lookup in DB), config.py live-mode validation raises RuntimeError on empty creds, and rejects invalid RAZORPAY_MODE values. Frontend smoke: Playwright verified AuthorizeBuilder calls /api/config on mount, generated URL uses {window.location.origin}/oauth/authorize in mock mode, mock-mode info banner shows correctly. Code inspection of LiveRazorpayClient confirms live URL path would use serverConfig.razorpay_auth_base/authorize when mode=live.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_mygenie_partners.py",
+    "/app/backend/tests/test_cr001_refactor.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "razorpay_client.py MockRazorpayClient.list_payments/list_orders/create_order iterate the ENTIRE submerchants collection decrypting each row to find one match — O(N) Fernet decrypts per request. For mock+dev scale this is fine; before promoting to live or to a higher scale, add a per-token hash index (e.g. store sha256(token_hex) alongside the encrypted blob and index it) for O(1) lookup.",
+    "razorpay_client.py: identical sub-merchant lookup-by-decrypted-token logic is duplicated 4 times (list_payments, list_orders, create_order, revoke_token, refresh_access_token). Extract a `_find_sm_by_token(field, token)` helper to satisfy DRY.",
+    "config.py validates RAZORPAY_CLIENT_ID_* and RAZORPAY_CLIENT_SECRET_* only in live mode, BUT it slices env_name to 4 chars when constructing the missing-env name (line ~75: `env_name.upper()[:4]`). For 'development' this produces RAZORPAY_CLIENT_ID_DEVE (4 chars 'DEVE'), but the actual env var is RAZORPAY_CLIENT_ID_DEV (3 chars 'DEV'). The error message will mislead operators. Fix: use a static map {'development':'DEV','production':'PROD'} or env_name.upper()[:3] for dev.",
+    "crypto_utils.py uses a module-level singleton _fernet keyed off the very-first get_settings() call. If FERNET_KEY is rotated at runtime (e.g. for testing the migration path), call sites won't pick it up. Acceptable for prod, but add a note in the docstring or expose reset_cache() in tests.",
+    "oauth_router.py token endpoint returns the plaintext access_token+refresh_token to the API caller (correct per OAuth spec), but it does NOT redact them from server logs. Confirm no logger.info(data) calls leak tokens — looked OK in current code, just a watch-out.",
+    "webhooks_router.py _verify_signature: hmac.compare_digest is timing-safe ✓, header lookup is case-insensitive via Starlette ✓. Good.",
+    "server.py loads settings at import time (line 25). If get_settings() raises (e.g. live-mode misconfig), uvicorn will fail to boot with the RuntimeError — exactly the desired 'fail fast' behaviour. Confirmed via unit test."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_cr001_refactor.py (created)"
+  ],
+  "success_rate": {"backend": "100% (35/35)", "frontend": "100% on /api/config + AuthorizeBuilder smoke"},
+  "test_credentials": "admin@mygenie.in / admin123 (auto-seeded). Verified.",
+  "seed_data_creation": "test_cr001_refactor.py creates one TEST_CR001_App_* application + one sub-merchant via mock OAuth flow; the application is teardown-deleted via DELETE /api/applications/{id}. The sub-merchant row remains in DB (intentional — verifies encryption-at-rest persists). Two pre-existing TEST sub-merchants from iteration_1 still in DB.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Two backend test files now: /app/backend/tests/test_mygenie_partners.py (24 regression cases) and /app/backend/tests/test_cr001_refactor.py (11 CR-001 cases). Run with: cd /app/backend && pytest tests/ -v. The encryption-at-rest test queries MongoDB directly via motor — relies on MONGO_URL and DB_NAME being readable from process env at pytest time (works because BASE_URL fixture uses REACT_APP_BACKEND_URL from env). The TestConfigLiveValidation cases use pytest's monkeypatch to set RAZORPAY_MODE=live + empty creds and assert _build_settings() raises — this does NOT touch the running backend, only re-imports config in isolation. The TestBackwardCompat::test_decrypt_passes_plaintext_through case calls load_dotenv('/app/backend/.env') before reloading config to restore real FERNET_KEY (required because the prior monkeypatch tests can clobber env state). Frontend Playwright confirmed serverConfig is consumed by AuthorizeBuilder — generated URL is `${window.location.origin}/oauth/authorize?...` in mock mode.",
+  "rca of the issue": "N/A — no defects found in CR-001 refactor. The two test failures encountered during initial run were both test-script issues (a) webhook events were filtered by partner_id, my random account_id had partner_id=None so admin couldn't see them — fixed by using an existing sub-merchant's account_id; (b) decrypt() test needed load_dotenv after monkeypatch tests wiped env — fixed. The only critical code review item worth main agent's attention is the small env-var name truncation bug in config.py error message (cosmetic — error string says 'RAZORPAY_CLIENT_ID_DEVE' instead of 'RAZORPAY_CLIENT_ID_DEV'). All product behaviour is correct."
+}

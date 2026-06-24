@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
-import { api } from "@/lib/api";
+import { api, getServerConfig } from "@/lib/api";
 import { CopyButton } from "@/pages/Applications";
 import { LinkSimple, ShieldCheck, ArrowSquareOut } from "@phosphor-icons/react";
 
@@ -23,11 +23,14 @@ export default function AuthorizeBuilder() {
   const [redirectUri, setRedirectUri] = useState("");
   const [scopes, setScopes] = useState(["read_only"]);
   const [state, setState] = useState(randState());
+  const [serverConfig, setServerConfig] = useState(null);
 
   useEffect(() => { api.get("/applications").then(r => {
     setApps(r.data);
     if (!appId && r.data[0]) setAppId(r.data[0].id);
   }); /* eslint-disable-next-line */ }, []);
+
+  useEffect(() => { getServerConfig().then(setServerConfig).catch(() => {}); }, []);
 
   const selectedApp = apps.find(a => a.id === appId);
   const client = selectedApp?.clients?.find(c => c.env === clientEnv);
@@ -37,15 +40,19 @@ export default function AuthorizeBuilder() {
   }, [client?.client_id]); // eslint-disable-line
 
   const url = useMemo(() => {
-    if (!client || !redirectUri) return "";
-    const u = new URL(window.location.origin + "/oauth/authorize");
+    if (!client || !redirectUri || !serverConfig) return "";
+    // mock mode → our origin's /oauth/authorize ; live mode → auth.razorpay.com/authorize
+    const base = serverConfig.razorpay_mode === "mock"
+      ? `${window.location.origin}/oauth/authorize`
+      : `${serverConfig.razorpay_auth_base}/authorize`;
+    const u = new URL(base);
     u.searchParams.set("client_id", client.client_id);
     u.searchParams.set("response_type", "code");
     u.searchParams.set("redirect_uri", redirectUri);
     u.searchParams.set("scope", scopes.join(" "));
     u.searchParams.set("state", state);
     return u.toString();
-  }, [client, redirectUri, scopes, state]);
+  }, [client, redirectUri, scopes, state, serverConfig]);
 
   const toggleScope = (s) => setScopes(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s]);
 
@@ -147,9 +154,16 @@ export default function AuthorizeBuilder() {
 }'`}</div>
           </div>
 
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
-            <strong className="font-semibold">Note:</strong> This dashboard runs Razorpay's OAuth flow in <strong>mock mode</strong>. The authorize page is hosted on your console for development. Swap <code className="font-mono">{window.location.origin}/oauth/authorize</code> with <code className="font-mono">https://auth.razorpay.com/authorize</code> in production.
-          </div>
+          {serverConfig?.razorpay_mode === "mock" && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
+              <strong className="font-semibold">Mock mode:</strong> the authorize page is hosted on your console at <code className="font-mono">{window.location.origin}/oauth/authorize</code>. When <code className="font-mono">RAZORPAY_MODE=live</code> in backend <code className="font-mono">.env</code>, this URL automatically switches to <code className="font-mono">{serverConfig.razorpay_auth_base}/authorize</code> — no code changes needed.
+            </div>
+          )}
+          {serverConfig?.razorpay_mode === "live" && (
+            <div className="rounded-xl border border-[#D1FAE5] bg-[#D1FAE5]/40 p-4 text-xs text-[#065F46]">
+              <strong className="font-semibold">Live mode:</strong> URLs point to <code className="font-mono">{serverConfig.razorpay_auth_base}</code>. Sub-merchants will see Razorpay's real consent screen.
+            </div>
+          )}
         </div>
       </div>
 

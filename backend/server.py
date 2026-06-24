@@ -5,11 +5,11 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
-import os
 import logging
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 
+from config import get_settings
 from db import get_client, create_indexes
 from auth import router as auth_router, seed_admin
 from apps_router import router as apps_router
@@ -21,14 +21,14 @@ logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("mygenie")
 
-app = FastAPI(title="myGenie Partners API", version="1.0.0")
+# Initialise settings early so config validation runs at import time
+settings = get_settings()
 
-# CORS: allow the frontend origin with credentials
-frontend_url = os.environ.get("FRONTEND_URL", "http://localhost:3000")
-cors_origins = [frontend_url, "http://localhost:3000"]
-extra = os.environ.get("CORS_ORIGINS", "").split(",")
-for o in extra:
-    o = o.strip()
+app = FastAPI(title="myGenie Partners API", version="1.1.0")
+
+# CORS — explicit frontend origin + extras from .env
+cors_origins = [settings.frontend_url, "http://localhost:3000"]
+for o in settings.cors_origins:
     if o and o != "*" and o not in cors_origins:
         cors_origins.append(o)
 
@@ -43,12 +43,27 @@ app.add_middleware(
 
 @app.get("/api/")
 async def root():
-    return {"app": "myGenie Partners API", "status": "ok"}
+    return {"app": "myGenie Partners API", "status": "ok", "version": "1.1.0"}
 
 
 @app.get("/api/health")
 async def health():
     return {"status": "healthy"}
+
+
+@app.get("/api/config")
+async def public_config():
+    """Safe-to-share config for the frontend. NEVER returns secrets."""
+    s = get_settings()
+    return {
+        "razorpay_mode": s.razorpay_mode,
+        "razorpay_auth_base": s.razorpay_auth_base,
+        "frontend_url": s.frontend_url,
+        "features": {
+            "mock_consent_screen": s.razorpay_mode == "mock",
+            "webhook_signature_required": bool(s.razorpay_webhook_secret),
+        },
+    }
 
 
 app.include_router(auth_router)
@@ -62,7 +77,10 @@ app.include_router(webhooks_router)
 async def on_startup():
     await create_indexes()
     await seed_admin()
-    logger.info("myGenie Partners backend started. Frontend origin: %s", frontend_url)
+    logger.info(
+        "myGenie Partners backend started. Mode=%s, Frontend=%s",
+        settings.razorpay_mode, settings.frontend_url,
+    )
 
 
 @app.on_event("shutdown")

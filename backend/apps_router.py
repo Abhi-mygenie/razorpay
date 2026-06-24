@@ -3,20 +3,31 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from auth import get_current_user
 from db import get_db
+from crypto_utils import encrypt, decrypt
 from models import Application, ApplicationCreate, gen_client_id, gen_client_secret, now_iso
 from audit import log_event
 
 router = APIRouter(prefix="/api/applications", tags=["applications"])
 
 
+def _decrypt_client(c: dict) -> dict:
+    c = dict(c)
+    c.pop("_id", None)
+    if c.get("client_secret"):
+        try:
+            c["client_secret"] = decrypt(c["client_secret"])
+        except Exception:
+            c["client_secret"] = "<decrypt-failed>"
+    return c
+
+
 @router.get("")
 async def list_applications(user: dict = Depends(get_current_user)):
     db = get_db()
     apps = await db.applications.find({"partner_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)
-    # attach clients
     for a in apps:
         clients = await db.clients.find({"application_id": a["id"]}, {"_id": 0}).to_list(10)
-        a["clients"] = clients
+        a["clients"] = [_decrypt_client(c) for c in clients]
     return apps
 
 
@@ -42,17 +53,20 @@ async def create_application(payload: ApplicationCreate, user: dict = Depends(ge
     ]
     created_clients = []
     for c in clients_to_make:
+        plain_secret = gen_client_secret()
         client_doc = {
             "id": str(uuid.uuid4()),
             "application_id": app_id,
             "env": c["env"],
             "client_id": gen_client_id(c["env"]),
-            "client_secret": gen_client_secret(),
+            "client_secret": encrypt(plain_secret),
             "redirect_uris": c["redirect_uris"],
             "created_at": now_iso(),
         }
         await db.clients.insert_one(client_doc)
         client_doc.pop("_id", None)
+        # Return plaintext secret in the response (one-time view)
+        client_doc["client_secret"] = plain_secret
         created_clients.append(client_doc)
 
     await log_event(user["id"], "application.created", f"Application '{payload.name}' created", {"application_id": app_id})
@@ -67,7 +81,7 @@ async def get_application(app_id: str, user: dict = Depends(get_current_user)):
     a = await db.applications.find_one({"id": app_id, "partner_id": user["id"]}, {"_id": 0})
     if not a:
         raise HTTPException(status_code=404, detail="Application not found")
-    a["clients"] = await db.clients.find({"application_id": app_id}, {"_id": 0}).to_list(10)
+    a["clients"] = [_decrypt_client(c) for c in await db.clients.find({"application_id": app_id}, {"_id": 0}).to_list(10)]
     return a
 
 

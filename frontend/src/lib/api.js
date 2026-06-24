@@ -8,6 +8,20 @@ export const api = axios.create({
   withCredentials: true,
 });
 
+// Cached server config (auth_base, mode, features)
+let _config = null;
+let _configPromise = null;
+export async function getServerConfig() {
+  if (_config) return _config;
+  if (!_configPromise) {
+    _configPromise = api.get("/config")
+      .then(r => { _config = r.data; return _config; })
+      .catch((e) => { _configPromise = null; throw e; });
+  }
+  return _configPromise;
+}
+export function clearServerConfigCache() { _config = null; _configPromise = null; }
+
 // Auto-refresh on 401 once
 let refreshing = null;
 api.interceptors.response.use(

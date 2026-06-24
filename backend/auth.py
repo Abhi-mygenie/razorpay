@@ -1,5 +1,4 @@
 """Auth helpers + router."""
-import os
 import uuid
 import bcrypt
 import jwt
@@ -9,6 +8,7 @@ from pydantic import BaseModel, EmailStr, Field
 from typing import Optional
 
 from db import get_db
+from config import get_settings
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -20,7 +20,7 @@ LOCKOUT_MINUTES = 15
 
 
 def get_jwt_secret() -> str:
-    return os.environ["JWT_SECRET"]
+    return get_settings().jwt_secret
 
 
 def hash_password(password: str) -> str:
@@ -195,8 +195,9 @@ async def refresh_token(request: Request, response: Response):
 
 async def seed_admin():
     db = get_db()
-    email = os.environ.get("ADMIN_EMAIL", "admin@mygenie.in").lower()
-    password = os.environ.get("ADMIN_PASSWORD", "admin123")
+    s = get_settings()
+    email = s.admin_email
+    password = s.admin_password
     existing = await db.users.find_one({"email": email})
     if existing is None:
         await db.users.insert_one({
