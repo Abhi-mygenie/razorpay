@@ -70,11 +70,13 @@ def _build_settings() -> Settings:
     }
     if mode == "live":
         missing = []
+        env_suffix_map = {"development": "DEV", "production": "PROD"}
         for env_name, pair in creds.items():
+            suffix = env_suffix_map[env_name]
             if not pair["client_id"]:
-                missing.append(f"RAZORPAY_CLIENT_ID_{env_name.upper()[:4]}")
+                missing.append(f"RAZORPAY_CLIENT_ID_{suffix}")
             if not pair["client_secret"]:
-                missing.append(f"RAZORPAY_CLIENT_SECRET_{env_name.upper()[:4]}")
+                missing.append(f"RAZORPAY_CLIENT_SECRET_{suffix}")
         if missing:
             raise RuntimeError(
                 f"RAZORPAY_MODE=live but the following env vars are empty: {', '.join(missing)}. "
