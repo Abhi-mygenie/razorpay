@@ -35,12 +35,15 @@ def probe():
         return 1
 
     url = f"{s.razorpay_auth_base}/token"
+    # Razorpay codes are ~326 chars: 'def502' prefix + 320 hex chars (Laravel Passport format).
+    # Using a too-short fake code triggers misleading "Client authentication failed" error.
+    fake_code = "def502" + ("0" * 320)
     payload = {
         "client_id": dev["client_id"],
         "client_secret": dev["client_secret"],
         "grant_type": "authorization_code",
         "redirect_uri": "https://razorpay-oauth-1.preview.emergentagent.com/oauth/callback",
-        "code": "PROBE_FAKE_CODE_DO_NOT_USE_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "code": fake_code,
         "mode": "test",
     }
     print(f"→ Probing {url} with client_id={dev['client_id']}")
@@ -79,7 +82,9 @@ def probe():
                                   "client authentication failed", "invalid client"]
     indicators_credentials_good = ["invalid_grant", "invalid_code", "invalid_request",
                                    "authorization_code", "bad_request_error",
-                                   "the authorization code is invalid"]
+                                   "the authorization code is invalid",
+                                   "cannot decrypt the authorization code",
+                                   "cannot decrypt"]
 
     text_blob = f"{err_code} {err_desc}".lower()
 
