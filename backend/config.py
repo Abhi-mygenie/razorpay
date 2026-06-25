@@ -69,19 +69,20 @@ def _build_settings() -> Settings:
         },
     }
     if mode == "live":
-        missing = []
         env_suffix_map = {"development": "DEV", "production": "PROD"}
+        complete_pairs = []
         for env_name, pair in creds.items():
-            suffix = env_suffix_map[env_name]
-            if not pair["client_id"]:
-                missing.append(f"RAZORPAY_CLIENT_ID_{suffix}")
-            if not pair["client_secret"]:
-                missing.append(f"RAZORPAY_CLIENT_SECRET_{suffix}")
-        if missing:
+            if pair["client_id"] and pair["client_secret"]:
+                complete_pairs.append(env_name)
+        if not complete_pairs:
             raise RuntimeError(
-                f"RAZORPAY_MODE=live but the following env vars are empty: {', '.join(missing)}. "
-                f"Fill them in /app/backend/.env before booting."
+                "RAZORPAY_MODE=live but no complete client pair found. "
+                "Provide at least one of: "
+                "(RAZORPAY_CLIENT_ID_DEV + RAZORPAY_CLIENT_SECRET_DEV) "
+                "or (RAZORPAY_CLIENT_ID_PROD + RAZORPAY_CLIENT_SECRET_PROD). "
+                "Fill them in /app/backend/.env before booting."
             )
+        log.info("Live mode complete client pairs: %s", complete_pairs)
 
     fernet_raw = _require("FERNET_KEY")
     try:

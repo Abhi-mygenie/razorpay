@@ -3,6 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from auth import get_current_user
 from db import get_db
+from config import get_settings
 from crypto_utils import encrypt, decrypt
 from models import Application, ApplicationCreate, gen_client_id, gen_client_secret, now_iso
 from audit import log_event
@@ -33,6 +34,14 @@ async def list_applications(user: dict = Depends(get_current_user)):
 
 @router.post("")
 async def create_application(payload: ApplicationCreate, user: dict = Depends(get_current_user)):
+    # Option A (CR-002): in live mode, applications are seeded from .env, not created via UI
+    if get_settings().razorpay_mode == "live":
+        raise HTTPException(
+            status_code=403,
+            detail="Applications cannot be created via the UI in live mode. "
+                   "Add RAZORPAY_CLIENT_ID_* values to /app/backend/.env and run "
+                   "scripts/seed_razorpay_app.py.",
+        )
     db = get_db()
     app_id = str(uuid.uuid4())
     app_doc = {

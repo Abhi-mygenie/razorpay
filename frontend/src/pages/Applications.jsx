@@ -1,19 +1,21 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, formatApiError } from "@/lib/api";
+import { api, formatApiError, getServerConfig } from "@/lib/api";
 import { toast } from "sonner";
-import { AppWindow, Plus, Globe, Copy, ArrowRight, Code } from "@phosphor-icons/react";
+import { AppWindow, Plus, Globe, Copy, ArrowRight, Code, ShieldCheck } from "@phosphor-icons/react";
 
 export default function Applications() {
   const [apps, setApps] = useState([]);
   const [showCreate, setShowCreate] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [cfg, setCfg] = useState(null);
 
   const refresh = () => {
     setLoading(true);
     api.get("/applications").then(r => setApps(r.data)).finally(() => setLoading(false));
   };
-  useEffect(refresh, []);
+  useEffect(() => { refresh(); getServerConfig().then(setCfg).catch(() => {}); }, []);
+  const isLive = cfg?.razorpay_mode === "live";
 
   return (
     <div className="space-y-8">
@@ -23,11 +25,23 @@ export default function Applications() {
           <h1 className="font-display text-4xl font-bold tracking-tight text-[#0F172A] mt-1">Applications</h1>
           <p className="mt-1.5 text-sm text-slate-500 max-w-xl">An application is your registered identity on Razorpay's OAuth. Each app has a development and production client.</p>
         </div>
-        <button onClick={() => setShowCreate(true)} data-testid="create-application-button"
-          className="btn-primary inline-flex items-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium">
-          <Plus size={14} weight="bold" /> Create Application
-        </button>
+        {!isLive && (
+          <button onClick={() => setShowCreate(true)} data-testid="create-application-button"
+            className="btn-primary inline-flex items-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium">
+            <Plus size={14} weight="bold" /> Create Application
+          </button>
+        )}
       </div>
+
+      {isLive && (
+        <div className="rounded-xl border border-[#D1FAE5] bg-[#D1FAE5]/30 p-4 flex items-start gap-3" data-testid="live-mode-banner">
+          <ShieldCheck size={20} weight="duotone" className="text-[#10B981] mt-0.5 flex-shrink-0" />
+          <div className="text-xs text-[#065F46]">
+            <div className="font-semibold">Live mode active</div>
+            <div className="mt-1 text-[#065F46]/80">Applications are managed via <code className="font-mono">/app/backend/.env</code> and seeded via <code className="font-mono">scripts/seed_razorpay_app.py</code>. The "Create Application" UI is disabled to prevent accidental mismatches with Razorpay's registered apps.</div>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <SkeletonCards />
