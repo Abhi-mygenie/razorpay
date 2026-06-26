@@ -41,16 +41,23 @@ export default function AuthorizeBuilder() {
 
   const url = useMemo(() => {
     if (!client || !redirectUri || !serverConfig) return "";
-    // mock mode → our origin's /oauth/authorize ; live mode → auth.razorpay.com/authorize
-    const base = serverConfig.razorpay_mode === "mock"
-      ? `${window.location.origin}/oauth/authorize`
-      : `${serverConfig.razorpay_auth_base}/authorize`;
+    const isLive = serverConfig.razorpay_mode === "live";
+    const base = isLive
+      ? `${serverConfig.razorpay_auth_base}/authorize`
+      : `${window.location.origin}/oauth/authorize`;
     const u = new URL(base);
     u.searchParams.set("client_id", client.client_id);
     u.searchParams.set("response_type", "code");
     u.searchParams.set("redirect_uri", redirectUri);
-    u.searchParams.set("scope", scopes.join(" "));
     u.searchParams.set("state", state);
+    // Razorpay spec: multi-scope uses array notation `scope[]=A&scope[]=B`.
+    // Mock mode parses space-separated, so keep that for local consent screen.
+    if (isLive) {
+      if (scopes.length === 1) u.searchParams.set("scope", scopes[0]);
+      else scopes.forEach(s => u.searchParams.append("scope[]", s));
+    } else {
+      u.searchParams.set("scope", scopes.join(" "));
+    }
     return u.toString();
   }, [client, redirectUri, scopes, state, serverConfig]);
 
