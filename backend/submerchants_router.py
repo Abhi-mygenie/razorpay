@@ -156,10 +156,14 @@ async def refresh_submerchant_tokens(sm_id: str, user: dict = Depends(get_curren
         _raise_from(e)
 
     now_dt = datetime.now(timezone.utc)
+    # Re-extract scopes from the fresh JWT (in case Razorpay changed them — rare but possible)
+    from oauth_router import _extract_scopes_from_jwt
+    new_scopes = _extract_scopes_from_jwt(data["access_token"]) or sm.get("scopes", [])
     await db.submerchants.update_one({"id": sm_id}, {"$set": {
         "access_token": encrypt(data["access_token"]),
         "refresh_token": encrypt(data["refresh_token"]),
         "public_token": data["public_token"],
+        "scopes": new_scopes,
         "expires_at": (now_dt + timedelta(seconds=data.get("expires_in", ACCESS_TOKEN_TTL_SEC))).isoformat(),
         "refresh_expires_at": (now_dt + timedelta(seconds=REFRESH_TOKEN_TTL_SEC)).isoformat(),
         "status": "active",

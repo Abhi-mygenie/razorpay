@@ -8,7 +8,9 @@ Endpoints:
     POST /api/oauth/revoke             (both modes)
 """
 import uuid
+import logging
 from datetime import datetime, timezone, timedelta
+import jwt as pyjwt
 from fastapi import APIRouter, HTTPException
 
 from db import get_db
@@ -22,10 +24,24 @@ from models import TokenExchangeIn, RevokeIn, ApproveIn, DenyIn, now_iso
 from audit import log_event
 
 router = APIRouter(prefix="/api/oauth", tags=["oauth"])
+log = logging.getLogger("mygenie.oauth")
 
 
 def _raise_from(e: RazorpayError):
     raise HTTPException(status_code=e.status_code, detail=str(e) or "Razorpay error")
+
+
+def _extract_scopes_from_jwt(access_token: str) -> list:
+    """Razorpay's access_token is a JWT with `scopes` claim. Decode without
+    signature verification (we don't have Razorpay's public key).
+    """
+    try:
+        payload = pyjwt.decode(access_token, options={"verify_signature": False})
+        scopes = payload.get("scopes") or []
+        return [s for s in scopes if isinstance(s, str)]
+    except Exception as e:
+        log.warning("Could not extract scopes from access_token: %s", e)
+        return []
 
 
 # ---------- Mock-only routes ----------
@@ -105,7 +121,11 @@ async def token(payload: TokenExchangeIn):
         scopes = data.pop("_scopes", None)
         mode = data.pop("_mode", None) or payload.mode or "test"
         sm_email = data.pop("_submerchant_email", None) or ""
-        sm_business = data.pop("_submerchant_business", None) or "Unknown sub-merchant"
+        sm_business = data.pop("_submerchant_business", None) or ""
+
+        # Live-mode enrichment: scopes from JWT, business label from account_id
+        if not scopes:
+            scopes = _extract_scopes_from_jwt(data["access_token"])
 
         if not partner_id:
             # Live mode — look up which partner this client belongs to
@@ -115,20 +135,20 @@ async def token(payload: TokenExchangeIn):
             app = await db.applications.find_one({"id": stored_client["application_id"]}, {"_id": 0})
             partner_id = app["partner_id"]
             application_id = stored_client["application_id"]
-            scopes = scopes or []
-            # In live mode we don't have submerchant_email/business — caller must update later
-            sm_business = sm_business or f"Account {data.get('razorpay_account_id', '')}"
+
+        # Default business label to the Razorpay account id (matches Razorpay's own dashboard)
+        if not sm_business:
+            sm_business = data.get("razorpay_account_id", "Unknown sub-merchant")
 
         now_dt = datetime.now(timezone.utc)
-        sm_doc = {
-            "id": str(uuid.uuid4()),
+        token_fields = {
             "partner_id": partner_id,
             "application_id": application_id,
             "client_id": payload.client_id,
             "razorpay_account_id": data["razorpay_account_id"],
             "business_name": sm_business,
             "email": sm_email,
-            "scopes": scopes or [],
+            "scopes": scopes,
             "mode": mode,
             "access_token": encrypt(data["access_token"]),
             "refresh_token": encrypt(data["refresh_token"]),
@@ -136,11 +156,28 @@ async def token(payload: TokenExchangeIn):
             "expires_at": (now_dt + timedelta(seconds=data.get("expires_in", ACCESS_TOKEN_TTL_SEC))).isoformat(),
             "refresh_expires_at": (now_dt + timedelta(seconds=REFRESH_TOKEN_TTL_SEC)).isoformat(),
             "status": "active",
-            "created_at": now_iso(),
         }
-        await db.submerchants.insert_one(sm_doc)
-        await log_event(partner_id, "oauth.token.issued",
-                        f"Access token issued for {sm_business}",
+
+        # Upsert by (client_id, razorpay_account_id) — re-auth updates existing row
+        existing = await db.submerchants.find_one({
+            "client_id": payload.client_id,
+            "razorpay_account_id": data["razorpay_account_id"],
+        })
+        if existing:
+            # Preserve original id + created_at; refresh business_name only if it was empty
+            if existing.get("business_name") and existing["business_name"] != existing.get("razorpay_account_id"):
+                token_fields["business_name"] = existing["business_name"]
+            if existing.get("email"):
+                token_fields["email"] = existing["email"]
+            await db.submerchants.update_one({"id": existing["id"]}, {"$set": token_fields})
+            event_msg = f"Tokens re-issued (re-auth) for {token_fields['business_name']}"
+        else:
+            token_fields["id"] = str(uuid.uuid4())
+            token_fields["created_at"] = now_iso()
+            await db.submerchants.insert_one(token_fields)
+            event_msg = f"Access token issued for {token_fields['business_name']}"
+
+        await log_event(partner_id, "oauth.token.issued", event_msg,
                         {"razorpay_account_id": data["razorpay_account_id"], "scopes": scopes, "mode": mode})
 
         # Mirror Razorpay's exact response shape (no leading underscores)
