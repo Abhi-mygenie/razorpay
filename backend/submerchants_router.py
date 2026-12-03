@@ -15,6 +15,7 @@ from razorpay_client import (
 )
 from models import CreateOrderIn, now_iso
 from audit import log_event
+from pos_bridge import merchant_operation, pos_managed, require_portal_owner
 
 router = APIRouter(prefix="/api/submerchants", tags=["submerchants"])
 
@@ -22,6 +23,13 @@ router = APIRouter(prefix="/api/submerchants", tags=["submerchants"])
 def _scrub(sm: dict) -> dict:
     """Strip internal/encrypted fields and add masked previews for the UI."""
     sm.pop("_id", None)
+    sm.pop("pos_operation_lock", None)
+    if pos_managed(sm):
+        sm.pop("access_token", None)
+        sm.pop("refresh_token", None)
+        sm["access_token_preview"] = "Managed by POS V2"
+        sm["refresh_token_preview"] = "Managed by POS V2"
+        return sm
     if sm.get("access_token"):
         try:
             plain = decrypt(sm["access_token"])
@@ -66,6 +74,7 @@ async def get_submerchant(sm_id: str, user: dict = Depends(get_current_user)):
 
 
 def _ensure_active(sm: dict):
+    require_portal_owner(sm)
     if sm["status"] == "revoked":
         raise HTTPException(403, "Authorization revoked by sub-merchant")
     if datetime.fromisoformat(sm["expires_at"]) < datetime.now(timezone.utc):
@@ -116,6 +125,11 @@ async def create_order(sm_id: str, payload: CreateOrderIn, user: dict = Depends(
         raise HTTPException(404, "Sub-merchant not found")
     _ensure_active(sm)
     _ensure_scope(sm, ["read_write"])
+    async with merchant_operation(sm) as current:
+        return await _create_owned_order(current, payload, user)
+
+
+async def _create_owned_order(sm, payload, user):
     access_token = decrypt(sm["access_token"])
     try:
         order = await get_razorpay_client().create_order(
@@ -140,6 +154,13 @@ async def refresh_submerchant_tokens(sm_id: str, user: dict = Depends(get_curren
     sm = await db.submerchants.find_one({"id": sm_id, "partner_id": user["id"]})
     if not sm:
         raise HTTPException(404, "Sub-merchant not found")
+    async with merchant_operation(sm) as current:
+        return await _refresh_owned_submerchant(current, user)
+
+
+async def _refresh_owned_submerchant(sm, user):
+    db = get_db()
+    sm_id = sm["id"]
     if sm["status"] == "revoked":
         raise HTTPException(403, "Authorization revoked")
     client_row = await db.clients.find_one({"client_id": sm["client_id"]}, {"_id": 0})
@@ -180,6 +201,13 @@ async def revoke_submerchant(sm_id: str, user: dict = Depends(get_current_user))
     sm = await db.submerchants.find_one({"id": sm_id, "partner_id": user["id"]})
     if not sm:
         raise HTTPException(404, "Sub-merchant not found")
+    async with merchant_operation(sm) as current:
+        return await _revoke_owned_submerchant(current, user)
+
+
+async def _revoke_owned_submerchant(sm, user):
+    db = get_db()
+    sm_id = sm["id"]
     client_row = await db.clients.find_one({"client_id": sm["client_id"]}, {"_id": 0})
     if client_row:
         try:

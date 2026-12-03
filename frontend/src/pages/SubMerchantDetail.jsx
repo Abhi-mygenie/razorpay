@@ -4,6 +4,7 @@ import { api, formatApiError } from "@/lib/api";
 import { toast } from "sonner";
 import { StatusBadge, ModeBadge, ScopeChips, timeAgo } from "@/pages/Dashboard";
 import { CopyButton } from "@/pages/Applications";
+import PosV2Connect from "@/components/PosV2Connect";
 import {
   ArrowLeft, ArrowsClockwise, Prohibit, CreditCard, Receipt, Plus, ArrowSquareOut, Eye, EyeSlash
 } from "@phosphor-icons/react";
@@ -18,6 +19,7 @@ export default function SubMerchantDetail() {
   const [showCheckout, setShowCheckout] = useState(false);
   const [reveal, setReveal] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const posManaged = sm?.credential_owner === "pos_v2";
 
   const load = () => api.get(`/submerchants/${id}`).then(r => setSm(r.data)).catch(() => setSm(false));
   const loadPayments = () => api.get(`/submerchants/${id}/payments`)
@@ -28,7 +30,11 @@ export default function SubMerchantDetail() {
     .catch(e => setErrorMsg(formatApiError(e.response?.data?.detail)));
 
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
-  useEffect(() => { if (sm) { loadPayments(); loadOrders(); } /* eslint-disable-next-line */ }, [sm?.id]);
+  useEffect(() => {
+    if (sm && !posManaged) { loadPayments(); loadOrders(); }
+    if (posManaged) { setPayments([]); setOrders([]); setErrorMsg(""); }
+    /* eslint-disable-next-line */
+  }, [sm?.id, posManaged]);
 
   if (sm === false) return <div className="text-sm text-slate-500">Sub-merchant not found.</div>;
   if (!sm) return <div className="text-sm text-slate-500">Loading…</div>;
@@ -76,18 +82,20 @@ export default function SubMerchantDetail() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button onClick={refresh} disabled={sm.status === "revoked"} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs hover:bg-slate-50 disabled:opacity-50" data-testid="refresh-tokens-button">
+            <button onClick={refresh} disabled={posManaged || sm.status === "revoked"} title={posManaged ? "Managed by POS V2" : "Refresh tokens"} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs hover:bg-slate-50 disabled:opacity-50" data-testid="refresh-tokens-button">
               <ArrowsClockwise size={12} /> Refresh tokens
             </button>
-            <button onClick={revoke} disabled={sm.status === "revoked"} className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 hover:bg-red-100 disabled:opacity-50" data-testid="revoke-button">
+            <button onClick={revoke} disabled={posManaged || sm.status === "revoked"} title={posManaged ? "Managed by POS V2" : "Revoke"} className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 hover:bg-red-100 disabled:opacity-50" data-testid="revoke-button">
               <Prohibit size={12} /> Revoke
             </button>
           </div>
         </div>
       </div>
 
+      <PosV2Connect merchant={sm} onStateChange={load} />
+
       {/* Token panel */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      {!posManaged && <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card title="Access token" badge={`expires in ${daysLeft}d`}>
           <div className="flex items-center gap-2">
             <code className="flex-1 truncate rounded-md bg-slate-50 px-3 py-2 font-mono text-xs">
@@ -111,7 +119,7 @@ export default function SubMerchantDetail() {
             <CopyButton value={sm.public_token} testId="copy-public-token"/>
           </div>
         </Card>
-      </div>
+      </div>}
 
       <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
         <div className="flex items-center justify-between flex-wrap gap-2">
@@ -126,7 +134,7 @@ export default function SubMerchantDetail() {
       </div>
 
       {/* Tabs */}
-      <div>
+      {!posManaged && <div>
         <div className="flex items-center gap-1 border-b border-[#E2E8F0]" data-testid="sm-tabs">
           {[
             { k: "payments", label: "Payments", icon: CreditCard },
@@ -158,10 +166,10 @@ export default function SubMerchantDetail() {
           {tab === "payments" && <PaymentsTable items={payments} />}
           {tab === "orders" && <OrdersTable items={orders} />}
         </div>
-      </div>
+      </div>}
 
-      {showCreateOrder && <CreateOrderModal smId={sm.id} onClose={() => setShowCreateOrder(false)} onCreated={() => { setShowCreateOrder(false); loadOrders(); }} />}
-      {showCheckout && <CheckoutDemoModal sm={sm} onClose={() => setShowCheckout(false)} />}
+      {!posManaged && showCreateOrder && <CreateOrderModal smId={sm.id} onClose={() => setShowCreateOrder(false)} onCreated={() => { setShowCreateOrder(false); loadOrders(); }} />}
+      {!posManaged && showCheckout && <CheckoutDemoModal sm={sm} onClose={() => setShowCheckout(false)} />}
     </div>
   );
 }

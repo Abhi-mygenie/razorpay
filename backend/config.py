@@ -42,6 +42,8 @@ class Settings:
 
     # Defaults last
     cors_origins: list = field(default_factory=list)
+    pos_v2_base_url: str = ""
+    pos_v2_bridge_secret: str = field(default="", repr=False)
 
 
 def _require(name: str) -> str:
@@ -114,6 +116,8 @@ def _build_settings() -> Settings:
         cors_origins=cors_origins,
         admin_email=os.environ.get("ADMIN_EMAIL", "admin@mygenie.in").lower(),
         admin_password=os.environ.get("ADMIN_PASSWORD", "admin123"),
+        pos_v2_base_url=os.environ.get("POS_V2_BASE_URL", "").strip().rstrip("/"),
+        pos_v2_bridge_secret=os.environ.get("RAZORPAY_PARTNER_BRIDGE_SECRET", "").strip(),
     )
     log.info(
         "Settings loaded: razorpay_mode=%s, auth_base=%s, webhook_signing=%s",

@@ -1,0 +1,2 @@
+# Additional test dependency; install after the normal backend requirements.
+mongomock-motor>=0.0.30,<1

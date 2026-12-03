@@ -22,6 +22,7 @@ from razorpay_client import (
 )
 from models import TokenExchangeIn, RevokeIn, ApproveIn, DenyIn, now_iso
 from audit import log_event
+from pos_bridge import merchant_operation, source_token_operation
 
 router = APIRouter(prefix="/api/oauth", tags=["oauth"])
 log = logging.getLogger("mygenie.oauth")
@@ -169,7 +170,8 @@ async def token(payload: TokenExchangeIn):
                 token_fields["business_name"] = existing["business_name"]
             if existing.get("email"):
                 token_fields["email"] = existing["email"]
-            await db.submerchants.update_one({"id": existing["id"]}, {"$set": token_fields})
+            async with merchant_operation(existing):
+                await db.submerchants.update_one({"id": existing["id"]}, {"$set": token_fields})
             event_msg = f"Tokens re-issued (re-auth) for {token_fields['business_name']}"
         else:
             token_fields["id"] = str(uuid.uuid4())
@@ -193,44 +195,43 @@ async def token(payload: TokenExchangeIn):
     elif payload.grant_type == "refresh_token":
         if not payload.refresh_token:
             raise HTTPException(400, "refresh_token is required")
-        try:
-            data = await client.refresh_access_token(
-                client_id=payload.client_id,
-                client_secret=payload.client_secret,
-                refresh_token=payload.refresh_token,
-            )
-        except RazorpayError as e:
-            _raise_from(e)
-
-        sm_id = data.pop("_submerchant_id", None)
-        if sm_id:
-            # Mock returned which sub-merchant to update
-            now_dt = datetime.now(timezone.utc)
-            await db.submerchants.update_one({"id": sm_id}, {"$set": {
-                "access_token": encrypt(data["access_token"]),
-                "refresh_token": encrypt(data["refresh_token"]),
-                "public_token": data["public_token"],
-                "expires_at": (now_dt + timedelta(seconds=data.get("expires_in", ACCESS_TOKEN_TTL_SEC))).isoformat(),
-                "refresh_expires_at": (now_dt + timedelta(seconds=REFRESH_TOKEN_TTL_SEC)).isoformat(),
-                "status": "active",
-            }})
-            sm = await db.submerchants.find_one({"id": sm_id}, {"_id": 0})
-            await log_event(sm["partner_id"], "oauth.token.refreshed",
-                            f"Tokens refreshed for {sm['business_name']}",
-                            {"razorpay_account_id": sm["razorpay_account_id"]})
-        return {
-            "public_token": data["public_token"],
-            "token_type": data.get("token_type", "Bearer"),
-            "expires_in": data.get("expires_in", ACCESS_TOKEN_TTL_SEC),
-            "access_token": data["access_token"],
-            "refresh_token": data["refresh_token"],
-        }
+        async with source_token_operation(payload.client_id, payload.refresh_token, "refresh_token"):
+            return await _refresh_source_token(payload, client, db)
 
     raise HTTPException(400, "Unsupported grant_type")
 
 
+async def _refresh_source_token(payload, client, db):
+    try:
+        data = await client.refresh_access_token(client_id=payload.client_id, client_secret=payload.client_secret,
+                                                 refresh_token=payload.refresh_token)
+    except RazorpayError as e:
+        _raise_from(e)
+    sm_id = data.pop("_submerchant_id", None)
+    if sm_id:
+        now_dt = datetime.now(timezone.utc)
+        await db.submerchants.update_one({"id": sm_id}, {"$set": {
+            "access_token": encrypt(data["access_token"]), "refresh_token": encrypt(data["refresh_token"]),
+            "public_token": data["public_token"],
+            "expires_at": (now_dt + timedelta(seconds=data.get("expires_in", ACCESS_TOKEN_TTL_SEC))).isoformat(),
+            "refresh_expires_at": (now_dt + timedelta(seconds=REFRESH_TOKEN_TTL_SEC)).isoformat(), "status": "active",
+        }})
+        sm = await db.submerchants.find_one({"id": sm_id}, {"_id": 0})
+        await log_event(sm["partner_id"], "oauth.token.refreshed", f"Tokens refreshed for {sm['business_name']}",
+                        {"razorpay_account_id": sm["razorpay_account_id"]})
+    return {"public_token": data["public_token"], "token_type": data.get("token_type", "Bearer"),
+            "expires_in": data.get("expires_in", ACCESS_TOKEN_TTL_SEC), "access_token": data["access_token"],
+            "refresh_token": data["refresh_token"]}
+
+
 @router.post("/revoke")
 async def revoke(payload: RevokeIn):
+    field = "refresh_token" if payload.token_type_hint == "refresh_token" else "access_token"
+    async with source_token_operation(payload.client_id, payload.token, field):
+        return await _revoke_source_token(payload)
+
+
+async def _revoke_source_token(payload):
     db = get_db()
     try:
         result = await get_razorpay_client().revoke_token(

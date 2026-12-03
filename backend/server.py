@@ -16,6 +16,8 @@ from apps_router import router as apps_router
 from oauth_router import router as oauth_router
 from submerchants_router import router as submerchants_router
 from webhooks_router import router as webhooks_router
+from pos_bridge_router import router as pos_bridge_router
+from pos_bridge import bridge_available
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -62,6 +64,7 @@ async def public_config():
         "features": {
             "mock_consent_screen": s.razorpay_mode == "mock",
             "webhook_signature_required": bool(s.razorpay_webhook_secret),
+            "pos_v2_bridge_available": bridge_available(),
         },
     }
 
@@ -71,6 +74,7 @@ app.include_router(apps_router)
 app.include_router(oauth_router)
 app.include_router(submerchants_router)
 app.include_router(webhooks_router)
+app.include_router(pos_bridge_router)
 
 
 @app.on_event("startup")
